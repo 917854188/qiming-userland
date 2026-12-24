@@ -35,6 +35,8 @@ long qk_getcwd(char *buf, unsigned long size);
 int qk_chdir(const char *path);
 long qk_fork(void);
 int qk_execve(const char *path, char *const argv[], char *const envp[]);
+int qk_pipe(int fds[2]);
+int qk_dup2(int oldfd, int newfd);
 long qk_wait4(long pid, int *status, int options);
 long qk_getpid(void);
 long qk_nanosleep(long ms);

@@ -22,7 +22,8 @@ lib/crt0.S                 _start: read argc/argv from the initial stack, call m
 lib/syscall.c              SYSCALL entry and thin wrappers (read/write/open/...)
 lib/string.c               memcpy/memset/strlen/strcmp/... and qk_atoi
 lib/stdio.c                qk_puts/qk_printf/qk_strerror
-programs/sh.c              shell: interactive, -c, quoting, ';', builtins, fork/execve
+programs/sh.c              shell: interactive, -c, quoting, ';', pipes '|',
+                           redirections '<' '>' '>>', builtins, fork/execve
 programs/echo.c            echo [-n] WORDS
 programs/cat.c             cat [FILE...]
 programs/ls.c              ls [-a] [-l] [PATH...]
@@ -63,12 +64,24 @@ next to `/sbin/init` and `/bin/hello`. In the QimingOS shell:
 qiming> run /bin/ls /bin
 qiming> run /bin/cat /etc/motd
 qiming> run /bin/sh -c "echo hello from sh; ls /bin"
+qiming> run /bin/sh -c "echo piped | cat"
+qiming> run /bin/sh -c "echo saved > /note.txt; cat /note.txt"
 qiming> run /bin/sh
 $ echo interactive
 $ ls -l /etc
+$ echo appended >> /note.txt; cat < /note.txt
 $ exit
 qiming>
 ```
+
+`sh` supports `;` command sequences, single/double quoting and backslash
+escapes, pipelines of up to four stages (`a | b | c`), input redirection `<`,
+output redirection `>` (truncate) and `>>` (append), and comments starting
+with `#`.  Builtins (`exit`, `cd`, `pwd`, `echo`, `help`) run in the shell
+itself when the command has no pipes or redirections, so `cd` and `exit`
+affect the shell; every external program is forked and `execve`d (bare names
+are looked up in `/bin`).  The shell's exit status is the status of the last
+(pipeline) stage.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
 simply ships only the built-in `init`, `hello` and `motd`.
@@ -76,8 +89,8 @@ simply ships only the built-in `init`, `hello` and `motd`.
 ## System calls used
 
 `read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
-`chdir`, `getdents64`, `fork`, `execve`, `wait4`, `exit`, `getpid`,
-`nanosleep`, `sched_yield`.  The userland header mirrors
+`chdir`, `getdents64`, `fork`, `execve`, `wait4`, `pipe`, `dup2`, `exit`,
+`getpid`, `nanosleep`, `sched_yield`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
 changes (the kernel repo is the source of truth).
 

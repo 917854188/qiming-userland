@@ -140,6 +140,7 @@ const char *qk_strerror(long err)
     case -QK_EIO:          return "I/O error";
     case -QK_E2BIG:        return "argument list too long";
     case -QK_EBADF:        return "bad file descriptor";
+    case -QK_EPIPE:        return "broken pipe";
     case -QK_ECHILD:       return "no child processes";
     case -QK_EAGAIN:       return "resource temporarily unavailable";
     case -QK_ENOMEM:       return "out of memory";

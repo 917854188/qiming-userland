@@ -116,6 +116,16 @@ int qk_execve(const char *path, char *const argv[], char *const envp[])
     return (int)qk_syscall3(QK_SYS_execve, (long)path, (long)argv, (long)envp);
 }
 
+int qk_pipe(int fds[2])
+{
+    return (int)qk_syscall1(QK_SYS_pipe, (long)fds);
+}
+
+int qk_dup2(int oldfd, int newfd)
+{
+    return (int)qk_syscall2(QK_SYS_dup2, oldfd, newfd);
+}
+
 long qk_wait4(long pid, int *status, int options)
 {
     return qk_syscall4(QK_SYS_wait4, pid, (long)status, options, 0);

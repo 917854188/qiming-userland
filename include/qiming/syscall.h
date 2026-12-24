@@ -65,6 +65,7 @@
 #define QK_ENOSPC          28
 #define QK_ESPIPE          29
 #define QK_EROFS           30
+#define QK_EPIPE           32
 #define QK_ERANGE          34
 #define QK_ENAMETOOLONG    36
 #define QK_ENOSYS          38
