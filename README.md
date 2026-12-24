@@ -5,7 +5,8 @@ User-space programs and a tiny freestanding C library for
 operating system with its own kernel.
 
 This repository is separate from the kernel so that ordinary programs
-(`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`, `kill`), the C library and the system-call wrappers are
+(`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`, `kill`, `cp`, `touch`, `head`, `wc`,
+`grep`, `sleep`), the C library and the system-call wrappers are
 developed, reviewed and tested on their own, the way a Linux distribution
 keeps its userland apart from the kernel.
 
@@ -30,6 +31,12 @@ programs/ls.c              ls [-a] [-l] [PATH...]
 programs/rm.c              rm FILE... (unlink syscall)
 programs/mkdir.c           mkdir DIR... (mkdir syscall, ramfs)
 programs/kill.c            kill [-SIGNAL] PID... (kill syscall)
+programs/cp.c              cp SOURCE DEST (copy a file through a 512-byte buffer)
+programs/touch.c           touch FILE... (create empty files)
+programs/head.c            head [-n N] [FILE...] (first lines, stdin by default)
+programs/wc.c              wc [-lwc] [FILE...] (line/word/byte counts, totals)
+programs/grep.c            grep [-vn] PATTERN [FILE...] (exit 0/1/2)
+programs/sleep.c           sleep SECONDS... (qk_nanosleep)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -42,7 +49,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf build/kill.elf
+ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf build/kill.elf build/cp.elf build/touch.elf build/head.elf build/wc.elf build/grep.elf build/sleep.elf
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -61,8 +68,9 @@ make run             # QEMU
 ```
 
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
-`/bin/rm`, `/bin/mkdir` and `/bin/kill` next to `/sbin/init`, `/bin/hello`,
-`/bin/sigtest`, `/bin/heaptest` and `/etc/motd` (12 files). In the QimingOS
+`/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
+`/bin/wc`, `/bin/grep` and `/bin/sleep` next to `/sbin/init`, `/bin/hello`,
+`/bin/sigtest`, `/bin/heaptest` and `/etc/motd` (18 files). In the QimingOS
 shell:
 
 ```
@@ -76,6 +84,12 @@ qiming> run /bin/rm /disk/note.txt
 qiming> run /bin/mkdir /tmpdir
 qiming> run /bin/kill 9999
 kill: 9999: no such process
+qiming> run /bin/cp /etc/motd /copy.txt
+qiming> run /bin/touch /empty.txt
+qiming> run /bin/head -n 2 /copy.txt
+qiming> run /bin/wc -l /copy.txt
+qiming> run /bin/grep hello /etc/motd
+qiming> run /bin/sleep 1
 qiming> run /bin/heaptest
 heaptest: 11 passed, 0 failed
 qiming> run /bin/sh
