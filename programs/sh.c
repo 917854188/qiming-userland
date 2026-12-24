@@ -537,6 +537,10 @@ static int sh_getchar(void)
     if (inpos >= inlen) {
         long n = qk_read(0, inbuf, sizeof inbuf);
 
+        if (n == -QK_EINTR) {
+            inpos = inlen = 0;
+            return -2; /* Ctrl-C: discard the partial line */
+        }
         if (n <= 0)
             return -1;
         inpos = 0;
@@ -545,9 +549,19 @@ static int sh_getchar(void)
     return (unsigned char)inbuf[inpos++];
 }
 
+static void sh_ignore_sigint(void)
+{
+    struct qk_sigaction sa;
+    sa.sa_handler = QK_SIG_IGN;
+    sa.sa_flags = 0;
+    sa.sa_restorer = 0;
+    qk_sigaction(QK_SIGINT, &sa, 0);
+}
+
 int main(int argc, char **argv)
 {
     last_status = 0;
+    sh_ignore_sigint();
     if (argc >= 3 && strcmp(argv[1], "-c") == 0)
         return exec_line(argv[2]);
     if (argc >= 2) {
@@ -564,6 +578,11 @@ int main(int argc, char **argv)
         while (len + 1 < sizeof line) {
             int c = sh_getchar();
 
+            if (c == -2) {
+                len = 0;
+                qk_puts("$ ");
+                continue;
+            }
             if (c < 0) {
                 eof = 1;
                 break;

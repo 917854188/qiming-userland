@@ -170,6 +170,17 @@ long qk_kill(long pid, int sig)
     return qk_syscall2(QK_SYS_kill, pid, sig);
 }
 
+long qk_sigaction(int sig, const struct qk_sigaction *act,
+                  struct qk_sigaction *old)
+{
+    return qk_syscall3(QK_SYS_sigaction, sig, (long)act, (long)old);
+}
+
+long qk_sigreturn(void)
+{
+    return qk_syscall1(QK_SYS_sigreturn, 0);
+}
+
 long qk_gettimeofday(struct qk_timeval *tv)
 {
     return qk_syscall2(QK_SYS_gettimeofday, (long)tv, 0);

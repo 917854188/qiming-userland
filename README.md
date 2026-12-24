@@ -71,9 +71,9 @@ make run             # QEMU
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
 `/bin/wc`, `/bin/grep`, `/bin/sleep` and `/bin/qpm` next to `/sbin/init`,
-`/bin/hello`, `/bin/sigtest`, `/bin/heaptest`, `/bin/devtest`, `/etc/motd` and
-the `/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 22 files). In the QimingOS shell:
+`/bin/hello`, `/bin/sigtest`, `/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`,
+`/etc/motd` and the `/repo` demo repository (`/repo/index.json`,
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 23 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -132,22 +132,27 @@ as shown above.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
 simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
-`devtest`, `motd` and the `/repo` demo repository.
+`devtest`, `sighandler`, `motd` and the `/repo` demo repository.
 
 ## System calls used
 
 `read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
 `chdir`, `fchdir`, `getdents64`, `mkdir`, `unlink`, `fork`, `execve`,
 `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`, `dup2`, `brk`, `mmap`,
-`munmap`, `ioctl`, `exit`, `getpid`, `nanosleep`, `sched_yield`.
+`munmap`, `ioctl`, `sigaction`, `sigreturn`, `exit`, `getpid`, `nanosleep`,
+`sched_yield`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
 `QK_MAP_ANONYMOUS`, optional `QK_MAP_FIXED`).  `mkdir` creates directories in the
 ramfs (`-EROFS` on the QFS1 `/disk`); `unlink` removes files on either
-filesystem.  `kill` queues a signal on a live process: the current kernel
-subset terminates the target (wait status `128 + signal`), ignores
-`SIGCHLD`, and has no handler mechanism yet.  `ioctl` supports
+filesystem.  `kill` queues a signal on a live process: a default action
+terminates the target (wait status `128 + signal`), `SIGCHLD` is ignored,
+and `qk_sigaction`/`qk_sigreturn` install and return from user handlers
+(`SIG_DFL` 0, `SIG_IGN` 1 or a `void handler(int)`); Ctrl-C on the console
+queues `SIGINT` on the reading process and interrupted reads return `-EINTR`
+("interrupted system call").  `sh` ignores `SIGINT` so only the foreground
+program is interrupted and the interactive prompt reprompts on `-EINTR`.  `ioctl` supports
 `TIOCGWINSZ` on the console and `/dev/tty` (returns 80x25 in
 `struct qk_winsize`); other requests return `-ENOTTY`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI

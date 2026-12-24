@@ -45,6 +45,9 @@ long qk_wait4(long pid, int *status, int options);
 long qk_waitpid(long pid, int *status, int options);
 long qk_getpid(void);
 long qk_kill(long pid, int sig);
+long qk_sigaction(int sig, const struct qk_sigaction *act,
+                  struct qk_sigaction *old);
+long qk_sigreturn(void);
 long qk_gettimeofday(struct qk_timeval *tv);
 int qk_fchdir(int fd);
 long qk_brk(unsigned long addr);

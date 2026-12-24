@@ -138,6 +138,7 @@ const char *qk_strerror(long err)
     case -QK_EPERM:        return "operation not permitted";
     case -QK_ENOENT:       return "no such file or directory";
     case -QK_ESRCH:        return "no such process";
+    case -QK_EINTR:        return "interrupted system call";
     case -QK_EIO:          return "I/O error";
     case -QK_E2BIG:        return "argument list too long";
     case -QK_EBADF:        return "bad file descriptor";
