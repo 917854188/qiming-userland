@@ -57,6 +57,24 @@ static int build_cmd_path(const char *name, char *path, unsigned long cap)
     return copy_path(path, cap, "/bin/", name);
 }
 
+/* Write a whole string to a descriptor, returning 0 or the negative error. */
+static int put_str_fd(int fd, const char *s)
+{
+    size_t len = strlen(s);
+    size_t off = 0;
+
+    while (off < len) {
+        long w = qk_write(fd, s + off, len - off);
+
+        if (w < 0)
+            return (int)w;
+        if (w == 0)
+            return -QK_EIO;
+        off += (size_t)w;
+    }
+    return 0;
+}
+
 static int run_builtin(int argc, char *const argv[], int *handled)
 {
     *handled = 1;
@@ -95,18 +113,26 @@ static int run_builtin(int argc, char *const argv[], int *handled)
     if (strcmp(argv[0], "echo") == 0) {
         int newline = 1;
         int start = 1;
+        int err = 0;
 
         if (argc > 1 && strcmp(argv[1], "-n") == 0) {
             newline = 0;
             start = 2;
         }
-        for (int i = start; i < argc; i++) {
+        for (int i = start; i < argc && err == 0; i++) {
             if (i > start)
-                qk_puts(" ");
-            qk_puts(argv[i]);
+                err = put_str_fd(1, " ");
+            if (err == 0)
+                err = put_str_fd(1, argv[i]);
         }
-        if (newline)
-            qk_puts("\n");
+        if (newline && err == 0)
+            err = put_str_fd(1, "\n");
+        if (err != 0) {
+            qk_eputs("sh: echo: ");
+            qk_eputs(qk_strerror(err));
+            qk_eputs("\n");
+            return 1;
+        }
         return 0;
     }
     if (strcmp(argv[0], "help") == 0) {
