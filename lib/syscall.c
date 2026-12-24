@@ -141,6 +141,26 @@ long qk_wait4(long pid, int *status, int options)
     return qk_syscall4(QK_SYS_wait4, pid, (long)status, options, 0);
 }
 
+long qk_waitpid(long pid, int *status, int options)
+{
+    return qk_syscall3(QK_SYS_waitpid, pid, (long)status, options);
+}
+
+long qk_kill(long pid, int sig)
+{
+    return qk_syscall2(QK_SYS_kill, pid, sig);
+}
+
+long qk_gettimeofday(struct qk_timeval *tv)
+{
+    return qk_syscall2(QK_SYS_gettimeofday, (long)tv, 0);
+}
+
+int qk_fchdir(int fd)
+{
+    return (int)qk_syscall1(QK_SYS_fchdir, fd);
+}
+
 long qk_getpid(void)
 {
     return qk_syscall1(QK_SYS_getpid, 0);

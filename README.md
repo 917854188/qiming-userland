@@ -5,7 +5,7 @@ User-space programs and a tiny freestanding C library for
 operating system with its own kernel.
 
 This repository is separate from the kernel so that ordinary programs
-(`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`), the C library and the system-call wrappers are
+(`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`, `kill`), the C library and the system-call wrappers are
 developed, reviewed and tested on their own, the way a Linux distribution
 keeps its userland apart from the kernel.
 
@@ -29,6 +29,7 @@ programs/cat.c             cat [FILE...]
 programs/ls.c              ls [-a] [-l] [PATH...]
 programs/rm.c              rm FILE... (unlink syscall)
 programs/mkdir.c           mkdir DIR... (mkdir syscall, ramfs)
+programs/kill.c            kill [-SIGNAL] PID... (kill syscall)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -41,7 +42,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf
+ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf build/kill.elf
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -60,8 +61,8 @@ make run             # QEMU
 ```
 
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
-`/bin/rm` and `/bin/mkdir` next to `/sbin/init`, `/bin/hello` and
-`/etc/motd` (9 files). In the QimingOS shell:
+`/bin/rm`, `/bin/mkdir` and `/bin/kill` next to `/sbin/init`, `/bin/hello`,
+`/bin/sigtest` and `/etc/motd` (11 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -72,6 +73,8 @@ qiming> run /bin/sh -c "echo saved > /note.txt; cat /note.txt"
 qiming> run /bin/sh -c "echo on disk > /disk/note.txt; cat /disk/note.txt"
 qiming> run /bin/rm /disk/note.txt
 qiming> run /bin/mkdir /tmpdir
+qiming> run /bin/kill 9999
+kill: 9999: no such process
 qiming> run /bin/sh
 $ echo interactive
 $ ls -l /etc
@@ -90,15 +93,18 @@ are looked up in `/bin`).  The shell's exit status is the status of the last
 (pipeline) stage.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
-simply ships only the built-in `init`, `hello` and `motd`.
+simply ships only the built-in `init`, `hello`, `sigtest` and `motd`.
 
 ## System calls used
 
 `read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
-`chdir`, `getdents64`, `mkdir`, `unlink`, `fork`, `execve`, `wait4`, `pipe`,
-`dup2`, `exit`, `getpid`, `nanosleep`, `sched_yield`.  `mkdir` creates
-directories in the ramfs (`-EROFS` on the QFS1 `/disk`); `unlink` removes
-files on either filesystem.  The userland header mirrors
+`chdir`, `fchdir`, `getdents64`, `mkdir`, `unlink`, `fork`, `execve`,
+`wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`, `dup2`, `exit`,
+`getpid`, `nanosleep`, `sched_yield`.  `mkdir` creates directories in the
+ramfs (`-EROFS` on the QFS1 `/disk`); `unlink` removes files on either
+filesystem.  `kill` queues a signal on a live process: the current kernel
+subset terminates the target (wait status `128 + signal`), ignores
+`SIGCHLD`, and has no handler mechanism yet.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
 changes (the kernel repo is the source of truth).
 
