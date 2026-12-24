@@ -37,6 +37,7 @@ programs/head.c            head [-n N] [FILE...] (first lines, stdin by default)
 programs/wc.c              wc [-lwc] [FILE...] (line/word/byte counts, totals)
 programs/grep.c            grep [-vn] PATTERN [FILE...] (exit 0/1/2)
 programs/sleep.c           sleep SECONDS... (qk_nanosleep)
+programs/qpm.c             qpm [-r REPO] list|info|install|remove (package manager)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -49,7 +50,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf build/kill.elf build/cp.elf build/touch.elf build/head.elf build/wc.elf build/grep.elf build/sleep.elf
+ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf build/rm.elf build/mkdir.elf build/kill.elf build/cp.elf build/touch.elf build/head.elf build/wc.elf build/grep.elf build/sleep.elf build/qpm.elf
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -69,9 +70,10 @@ make run             # QEMU
 
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
-`/bin/wc`, `/bin/grep` and `/bin/sleep` next to `/sbin/init`, `/bin/hello`,
-`/bin/sigtest`, `/bin/heaptest` and `/etc/motd` (18 files). In the QimingOS
-shell:
+`/bin/wc`, `/bin/grep`, `/bin/sleep` and `/bin/qpm` next to `/sbin/init`,
+`/bin/hello`, `/bin/sigtest`, `/bin/heaptest`, `/etc/motd` and the `/repo`
+demo repository (`/repo/index.json`, `/repo/pool/hello/hello-1.0.0-x86_64.qpk`;
+21 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -90,6 +92,15 @@ qiming> run /bin/head -n 2 /copy.txt
 qiming> run /bin/wc -l /copy.txt
 qiming> run /bin/grep hello /etc/motd
 qiming> run /bin/sleep 1
+qiming> run /bin/qpm list
+qpm: no packages installed
+qiming> run /bin/qpm install hello
+qpm: fetching hello 1.0.0 (x86_64)
+qpm: installed hello 1.0.0 (2 files, 5083 bytes)
+qiming> run /usr/bin/qhello
+hello: from execve, argc=1
+qiming> run /bin/qpm remove hello
+qpm: removed hello 1.0.0
 qiming> run /bin/heaptest
 heaptest: 11 passed, 0 failed
 qiming> run /bin/sh
@@ -109,9 +120,18 @@ affect the shell; every external program is forked and `execve`d (bare names
 are looked up in `/bin`).  The shell's exit status is the status of the last
 (pipeline) stage.
 
+`qpm` is a small package manager prototype for the format in
+[docs/package-format.md](https://github.com/917854188/qiming-os/blob/main/docs/package-format.md):
+it reads a local directory repository (`/repo` by default, `-r REPO` to
+change it), verifies the SHA-256 of the `.qpk` from `index.json` and the
+`payload_sha256` from `meta.json`, checks every ustar header and rejects
+unsafe member paths, installs files under `/usr`, and records packages in
+`/var/lib/qpm/` (`installed`, `<name>.files`). Try the demo package `hello`
+as shown above.
+
 Without a `qiming-userland` checkout the kernel still builds; the initrd
-simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest` and
-`motd`.
+simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
+`motd` and the `/repo` demo repository.
 
 ## System calls used
 
