@@ -20,6 +20,7 @@ long qk_syscall1(long nr, long a);
 long qk_syscall2(long nr, long a, long b);
 long qk_syscall3(long nr, long a, long b, long c);
 long qk_syscall4(long nr, long a, long b, long c, long d);
+long qk_syscall6(long nr, long a, long b, long c, long d, long e, long f);
 
 /* Thin wrappers around the implemented subset of the QimingOS ABI. */
 long qk_read(int fd, void *buf, unsigned long len);
@@ -45,6 +46,9 @@ long qk_getpid(void);
 long qk_kill(long pid, int sig);
 long qk_gettimeofday(struct qk_timeval *tv);
 int qk_fchdir(int fd);
+long qk_brk(unsigned long addr);
+long qk_mmap(void *addr, unsigned long len, int prot, int flags);
+long qk_munmap(void *addr, unsigned long len);
 long qk_nanosleep(long ms);
 long qk_sched_yield(void);
 void qk_exit(int status) __attribute__((noreturn));

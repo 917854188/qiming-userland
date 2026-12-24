@@ -62,7 +62,8 @@ make run             # QEMU
 
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir` and `/bin/kill` next to `/sbin/init`, `/bin/hello`,
-`/bin/sigtest` and `/etc/motd` (11 files). In the QimingOS shell:
+`/bin/sigtest`, `/bin/heaptest` and `/etc/motd` (12 files). In the QimingOS
+shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -75,6 +76,8 @@ qiming> run /bin/rm /disk/note.txt
 qiming> run /bin/mkdir /tmpdir
 qiming> run /bin/kill 9999
 kill: 9999: no such process
+qiming> run /bin/heaptest
+heaptest: 11 passed, 0 failed
 qiming> run /bin/sh
 $ echo interactive
 $ ls -l /etc
@@ -93,14 +96,19 @@ are looked up in `/bin`).  The shell's exit status is the status of the last
 (pipeline) stage.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
-simply ships only the built-in `init`, `hello`, `sigtest` and `motd`.
+simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest` and
+`motd`.
 
 ## System calls used
 
 `read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
 `chdir`, `fchdir`, `getdents64`, `mkdir`, `unlink`, `fork`, `execve`,
-`wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`, `dup2`, `exit`,
-`getpid`, `nanosleep`, `sched_yield`.  `mkdir` creates directories in the
+`wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`, `dup2`, `brk`, `mmap`,
+`munmap`, `exit`, `getpid`, `nanosleep`, `sched_yield`.
+`qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
+`R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
+`mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
+`QK_MAP_ANONYMOUS`, optional `QK_MAP_FIXED`).  `mkdir` creates directories in the
 ramfs (`-EROFS` on the QFS1 `/disk`); `unlink` removes files on either
 filesystem.  `kill` queues a signal on a live process: the current kernel
 subset terminates the target (wait status `128 + signal`), ignores

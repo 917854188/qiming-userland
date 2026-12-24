@@ -51,6 +51,20 @@ long qk_syscall4(long nr, long a, long b, long c, long d)
     return ret;
 }
 
+long qk_syscall6(long nr, long a, long b, long c, long d, long e, long f)
+{
+    long ret;
+    register long r10 __asm__("r10") = d;
+    register long r8 __asm__("r8") = e;
+    register long r9 __asm__("r9") = f;
+
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8), "r"(r9)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
 long qk_read(int fd, void *buf, unsigned long len)
 {
     return qk_syscall3(QK_SYS_read, fd, (long)buf, (long)len);
@@ -159,6 +173,21 @@ long qk_gettimeofday(struct qk_timeval *tv)
 int qk_fchdir(int fd)
 {
     return (int)qk_syscall1(QK_SYS_fchdir, fd);
+}
+
+long qk_brk(unsigned long addr)
+{
+    return qk_syscall1(QK_SYS_brk, (long)addr);
+}
+
+long qk_mmap(void *addr, unsigned long len, int prot, int flags)
+{
+    return qk_syscall6(QK_SYS_mmap, (long)addr, (long)len, prot, flags, -1, 0);
+}
+
+long qk_munmap(void *addr, unsigned long len)
+{
+    return qk_syscall2(QK_SYS_munmap, (long)addr, (long)len);
 }
 
 long qk_getpid(void)
