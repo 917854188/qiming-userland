@@ -37,6 +37,8 @@ long qk_getcwd(char *buf, unsigned long size);
 int qk_chdir(const char *path);
 int qk_mkdir(const char *path);
 int qk_unlink(const char *path);
+int qk_rename(const char *oldpath, const char *newpath);
+int qk_uname(struct qk_utsname *buf);
 long qk_fork(void);
 int qk_execve(const char *path, char *const argv[], char *const envp[]);
 int qk_pipe(int fds[2]);

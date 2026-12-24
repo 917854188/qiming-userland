@@ -206,6 +206,16 @@ long qk_munmap(void *addr, unsigned long len)
     return qk_syscall2(QK_SYS_munmap, (long)addr, (long)len);
 }
 
+int qk_rename(const char *oldpath, const char *newpath)
+{
+    return (int)qk_syscall2(QK_SYS_rename, (long)oldpath, (long)newpath);
+}
+
+int qk_uname(struct qk_utsname *buf)
+{
+    return (int)qk_syscall1(QK_SYS_uname, (long)buf);
+}
+
 long qk_getpid(void)
 {
     return qk_syscall1(QK_SYS_getpid, 0);
