@@ -153,6 +153,7 @@ const char *qk_strerror(long err)
     case -QK_EMFILE:       return "too many open files";
     case -QK_ENOSPC:       return "no space left on device";
     case -QK_ESPIPE:       return "illegal seek";
+    case -QK_EROFS:        return "read-only file system";
     case -QK_ERANGE:       return "result out of range";
     case -QK_ENAMETOOLONG: return "file name too long";
     case -QK_ENOSYS:       return "not implemented";

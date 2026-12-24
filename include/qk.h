@@ -33,6 +33,8 @@ int qk_fstat(int fd, struct qk_stat *st);
 long qk_getdents64(int fd, void *buf, unsigned long len);
 long qk_getcwd(char *buf, unsigned long size);
 int qk_chdir(const char *path);
+int qk_mkdir(const char *path);
+int qk_unlink(const char *path);
 long qk_fork(void);
 int qk_execve(const char *path, char *const argv[], char *const envp[]);
 int qk_pipe(int fds[2]);

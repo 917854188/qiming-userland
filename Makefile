@@ -13,7 +13,7 @@ CFLAGS := -std=gnu11 -ffreestanding -fno-pie -fno-pic -fno-builtin \
 	-Wall -Wextra -O2 -Iinclude
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 --build-id=none -T user.ld
 
-PROGS := sh echo cat ls
+PROGS := sh echo cat ls rm mkdir
 LIB_SRCS := lib/syscall.c lib/string.c lib/stdio.c
 LIB_OBJS := $(patsubst lib/%.c,$(BUILD)/lib/%.o,$(LIB_SRCS))
 CRT0 := $(BUILD)/lib/crt0.o

@@ -106,6 +106,16 @@ int qk_chdir(const char *path)
     return (int)qk_syscall1(QK_SYS_chdir, (long)path);
 }
 
+int qk_mkdir(const char *path)
+{
+    return (int)qk_syscall1(QK_SYS_mkdir, (long)path);
+}
+
+int qk_unlink(const char *path)
+{
+    return (int)qk_syscall1(QK_SYS_unlink, (long)path);
+}
+
 long qk_fork(void)
 {
     return qk_syscall1(QK_SYS_fork, 0);
