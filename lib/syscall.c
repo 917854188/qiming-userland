@@ -1,0 +1,150 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * System call entry and the thin wrappers used by every program.
+ * The QimingOS ABI passes the number in RAX, arguments in RDI, RSI, RDX and
+ * R10, and returns either a non-negative result or -errno in RAX.
+ */
+#include <qk.h>
+
+long qk_syscall1(long nr, long a)
+{
+    long ret;
+
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
+long qk_syscall2(long nr, long a, long b)
+{
+    long ret;
+
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a), "S"(b)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
+long qk_syscall3(long nr, long a, long b, long c)
+{
+    long ret;
+
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a), "S"(b), "d"(c)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
+long qk_syscall4(long nr, long a, long b, long c, long d)
+{
+    long ret;
+    register long r10 __asm__("r10") = d;
+
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a), "S"(b), "d"(c), "r"(r10)
+                     : "rcx", "r11", "memory");
+    return ret;
+}
+
+long qk_read(int fd, void *buf, unsigned long len)
+{
+    return qk_syscall3(QK_SYS_read, fd, (long)buf, (long)len);
+}
+
+long qk_write(int fd, const void *buf, unsigned long len)
+{
+    return qk_syscall3(QK_SYS_write, fd, (long)buf, (long)len);
+}
+
+int qk_open(const char *path, int flags)
+{
+    return (int)qk_syscall3(QK_SYS_open, (long)path, flags, 0);
+}
+
+int qk_openat(int dirfd, const char *path, int flags)
+{
+    return (int)qk_syscall4(QK_SYS_openat, dirfd, (long)path, flags, 0);
+}
+
+int qk_close(int fd)
+{
+    return (int)qk_syscall1(QK_SYS_close, fd);
+}
+
+long qk_lseek(int fd, long off, int whence)
+{
+    return qk_syscall3(QK_SYS_lseek, fd, off, whence);
+}
+
+int qk_stat(const char *path, struct qk_stat *st)
+{
+    return (int)qk_syscall2(QK_SYS_stat, (long)path, (long)st);
+}
+
+int qk_fstat(int fd, struct qk_stat *st)
+{
+    return (int)qk_syscall2(QK_SYS_fstat, fd, (long)st);
+}
+
+long qk_getdents64(int fd, void *buf, unsigned long len)
+{
+    return qk_syscall3(QK_SYS_getdents64, fd, (long)buf, (long)len);
+}
+
+long qk_getcwd(char *buf, unsigned long size)
+{
+    return qk_syscall2(QK_SYS_getcwd, (long)buf, (long)size);
+}
+
+int qk_chdir(const char *path)
+{
+    return (int)qk_syscall1(QK_SYS_chdir, (long)path);
+}
+
+long qk_fork(void)
+{
+    return qk_syscall1(QK_SYS_fork, 0);
+}
+
+int qk_execve(const char *path, char *const argv[], char *const envp[])
+{
+    return (int)qk_syscall3(QK_SYS_execve, (long)path, (long)argv, (long)envp);
+}
+
+long qk_wait4(long pid, int *status, int options)
+{
+    return qk_syscall4(QK_SYS_wait4, pid, (long)status, options, 0);
+}
+
+long qk_getpid(void)
+{
+    return qk_syscall1(QK_SYS_getpid, 0);
+}
+
+long qk_nanosleep(long ms)
+{
+    struct qk_timespec ts;
+
+    if (ms < 0)
+        ms = 0;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (ms % 1000) * 1000000L;
+    return qk_syscall2(QK_SYS_nanosleep, (long)&ts, 0);
+}
+
+long qk_sched_yield(void)
+{
+    return qk_syscall1(QK_SYS_sched_yield, 0);
+}
+
+void qk_exit(int status)
+{
+    qk_syscall1(QK_SYS_exit, status);
+    for (;;)
+        ;
+}

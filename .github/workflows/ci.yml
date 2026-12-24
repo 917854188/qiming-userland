@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          gcc --version | head -1
+          ld --version | head -1
+
+      - name: Build userland programs
+        run: make
+
+      - name: Inspect produced binaries
+        run: |
+          for p in sh echo cat ls; do
+            echo "== build/$p.elf"
+            readelf -h "build/$p.elf" | grep -E 'Class:|Type:|Machine:|Entry point'
+            readelf -l "build/$p.elf" | grep -E 'LOAD|GNU_STACK'
+          done

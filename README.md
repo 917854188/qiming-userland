@@ -1,0 +1,88 @@
+# qiming-userland
+
+User-space programs and a tiny freestanding C library for
+[QimingOS](https://github.com/917854188/qiming-os), a from-scratch x86-64
+operating system with its own kernel.
+
+This repository is separate from the kernel so that ordinary programs
+(`sh`, `echo`, `cat`, `ls`), the C library and the system-call wrappers are
+developed, reviewed and tested on their own, the way a Linux distribution
+keeps its userland apart from the kernel.
+
+* License: GPL-2.0-only (see [LICENSE](LICENSE))
+* Kernel repository: <https://github.com/917854188/qiming-os>
+* System call ABI: [qiming-os docs/syscall-abi.md](https://github.com/917854188/qiming-os/blob/main/docs/syscall-abi.md)
+
+## What is here
+
+```
+include/qiming/syscall.h   UAPI copy: syscall numbers, errno values, structures
+include/qk.h               the small library API used by programs
+lib/crt0.S                 _start: read argc/argv from the initial stack, call main
+lib/syscall.c              SYSCALL entry and thin wrappers (read/write/open/...)
+lib/string.c               memcpy/memset/strlen/strcmp/... and qk_atoi
+lib/stdio.c                qk_puts/qk_printf/qk_strerror
+programs/sh.c              shell: interactive, -c, quoting, ';', builtins, fork/execve
+programs/echo.c            echo [-n] WORDS
+programs/cat.c             cat [FILE...]
+programs/ls.c              ls [-a] [-l] [PATH...]
+user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
+```
+
+There is no libc and no dynamic loader: every program is a static ELF64
+`ET_EXEC` linked at `0x400000` and linked against the small library in this
+tree. The kernel loads the image, builds the initial stack frame
+(`[argc][argv...][NULL][envp NULL]`) and enters `_start` in ring 3.
+
+## Building
+
+```sh
+make                 # gcc + ld + binutils
+ls build/*.elf       # build/sh.elf build/echo.elf build/cat.elf build/ls.elf
+```
+
+The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
+PIE) so the programs run on the kernel's minimal CPU configuration.
+
+## Running on QimingOS
+
+The QimingOS Makefile can pull these binaries into its initrd. Build the
+kernel with `USERLAND_DIR` pointing at this repository (it defaults to
+`../qiming-userland`, so a sibling checkout works with no extra flags):
+
+```sh
+cd ../qiming-os
+make USERLAND_DIR=../qiming-userland
+make run             # QEMU
+```
+
+The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat` and `/bin/ls`
+next to `/sbin/init` and `/bin/hello`. In the QimingOS shell:
+
+```
+qiming> run /bin/ls /bin
+qiming> run /bin/cat /etc/motd
+qiming> run /bin/sh -c "echo hello from sh; ls /bin"
+qiming> run /bin/sh
+$ echo interactive
+$ ls -l /etc
+$ exit
+qiming>
+```
+
+Without a `qiming-userland` checkout the kernel still builds; the initrd
+simply ships only the built-in `init`, `hello` and `motd`.
+
+## System calls used
+
+`read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
+`chdir`, `getdents64`, `fork`, `execve`, `wait4`, `exit`, `getpid`,
+`nanosleep`, `sched_yield`.  The userland header mirrors
+`qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
+changes (the kernel repo is the source of truth).
+
+## Contributing
+
+Contributions are welcome under the GPL-2.0-only license. Sign off every
+commit (`git commit -s`, see [DCO](DCO)) and keep the build warning-free with
+the pinned flags above.
