@@ -120,6 +120,11 @@ int qk_chdir(const char *path)
     return (int)qk_syscall1(QK_SYS_chdir, (long)path);
 }
 
+long qk_ioctl(int fd, unsigned long req, void *arg)
+{
+    return qk_syscall3(QK_SYS_ioctl, fd, (long)req, (long)arg);
+}
+
 int qk_mkdir(const char *path)
 {
     return (int)qk_syscall1(QK_SYS_mkdir, (long)path);

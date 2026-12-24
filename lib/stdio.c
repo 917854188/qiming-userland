@@ -152,6 +152,7 @@ const char *qk_strerror(long err)
     case -QK_EISDIR:       return "is a directory";
     case -QK_EINVAL:       return "invalid argument";
     case -QK_EMFILE:       return "too many open files";
+    case -QK_ENOTTY:       return "not a typewriter";
     case -QK_ENOSPC:       return "no space left on device";
     case -QK_ESPIPE:       return "illegal seek";
     case -QK_EROFS:        return "read-only file system";

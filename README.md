@@ -6,7 +6,7 @@ operating system with its own kernel.
 
 This repository is separate from the kernel so that ordinary programs
 (`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`, `kill`, `cp`, `touch`, `head`, `wc`,
-`grep`, `sleep`), the C library and the system-call wrappers are
+`grep`, `sleep`, `qpm`), the C library and the system-call wrappers are
 developed, reviewed and tested on their own, the way a Linux distribution
 keeps its userland apart from the kernel.
 
@@ -33,7 +33,7 @@ programs/mkdir.c           mkdir DIR... (mkdir syscall, ramfs)
 programs/kill.c            kill [-SIGNAL] PID... (kill syscall)
 programs/cp.c              cp SOURCE DEST (copy a file through a 512-byte buffer)
 programs/touch.c           touch FILE... (create empty files)
-programs/head.c            head [-n N] [FILE...] (first lines, stdin by default)
+programs/head.c            head [-n N | -c N] [FILE...] (first lines/bytes, stdin default)
 programs/wc.c              wc [-lwc] [FILE...] (line/word/byte counts, totals)
 programs/grep.c            grep [-vn] PATTERN [FILE...] (exit 0/1/2)
 programs/sleep.c           sleep SECONDS... (qk_nanosleep)
@@ -71,9 +71,9 @@ make run             # QEMU
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
 `/bin/wc`, `/bin/grep`, `/bin/sleep` and `/bin/qpm` next to `/sbin/init`,
-`/bin/hello`, `/bin/sigtest`, `/bin/heaptest`, `/etc/motd` and the `/repo`
-demo repository (`/repo/index.json`, `/repo/pool/hello/hello-1.0.0-x86_64.qpk`;
-21 files). In the QimingOS shell:
+`/bin/hello`, `/bin/sigtest`, `/bin/heaptest`, `/bin/devtest`, `/etc/motd` and
+the `/repo` demo repository (`/repo/index.json`,
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 22 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -89,6 +89,7 @@ kill: 9999: no such process
 qiming> run /bin/cp /etc/motd /copy.txt
 qiming> run /bin/touch /empty.txt
 qiming> run /bin/head -n 2 /copy.txt
+qiming> run /bin/head -c 16 /dev/zero | wc -c
 qiming> run /bin/wc -l /copy.txt
 qiming> run /bin/grep hello /etc/motd
 qiming> run /bin/sleep 1
@@ -131,14 +132,14 @@ as shown above.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
 simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
-`motd` and the `/repo` demo repository.
+`devtest`, `motd` and the `/repo` demo repository.
 
 ## System calls used
 
 `read`, `write`, `open`, `close`, `stat`, `fstat`, `lseek`, `getcwd`,
 `chdir`, `fchdir`, `getdents64`, `mkdir`, `unlink`, `fork`, `execve`,
 `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`, `dup2`, `brk`, `mmap`,
-`munmap`, `exit`, `getpid`, `nanosleep`, `sched_yield`.
+`munmap`, `ioctl`, `exit`, `getpid`, `nanosleep`, `sched_yield`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
@@ -146,7 +147,9 @@ simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
 ramfs (`-EROFS` on the QFS1 `/disk`); `unlink` removes files on either
 filesystem.  `kill` queues a signal on a live process: the current kernel
 subset terminates the target (wait status `128 + signal`), ignores
-`SIGCHLD`, and has no handler mechanism yet.  The userland header mirrors
+`SIGCHLD`, and has no handler mechanism yet.  `ioctl` supports
+`TIOCGWINSZ` on the console and `/dev/tty` (returns 80x25 in
+`struct qk_winsize`); other requests return `-ENOTTY`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
 changes (the kernel repo is the source of truth).
 

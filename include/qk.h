@@ -31,6 +31,7 @@ int qk_close(int fd);
 long qk_lseek(int fd, long off, int whence);
 int qk_stat(const char *path, struct qk_stat *st);
 int qk_fstat(int fd, struct qk_stat *st);
+long qk_ioctl(int fd, unsigned long req, void *arg);
 long qk_getdents64(int fd, void *buf, unsigned long len);
 long qk_getcwd(char *buf, unsigned long size);
 int qk_chdir(const char *path);

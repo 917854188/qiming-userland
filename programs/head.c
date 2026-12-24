@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* head: print the first lines of files (or stdin). */
+/* head: print the first lines (-n) or bytes (-c) of files (or stdin). */
 #include <qk.h>
 
-static int head_fd(int fd, const char *name, long limit)
+static int head_fd(int fd, const char *name, long limit, int bytes)
 {
     char buf[512];
 
@@ -19,14 +19,24 @@ static int head_fd(int fd, const char *name, long limit)
         }
         if (n == 0)
             return 0;
-        for (long i = 0; i < n; i++) {
-            char c = buf[i];
+        if (bytes) {
+            long take = n < limit ? n : limit;
 
+            if (take > 0)
+                qk_putn(1, buf, (unsigned long)take);
+            limit -= take;
             if (limit <= 0)
                 return 0;
-            qk_putn(1, &c, 1);
-            if (c == '\n')
-                limit--;
+        } else {
+            for (long i = 0; i < n; i++) {
+                char c = buf[i];
+
+                if (limit <= 0)
+                    return 0;
+                qk_putn(1, &c, 1);
+                if (c == '\n')
+                    limit--;
+            }
         }
     }
 }
@@ -34,39 +44,45 @@ static int head_fd(int fd, const char *name, long limit)
 int main(int argc, char **argv)
 {
     long limit = 10;
+    int bytes = 0;
     int status = 0;
     int i = 1;
 
     while (i < argc && argv[i][0] == '-') {
-        if (argv[i][1] == 'n' && argv[i][2] == '\0') {
-            if (i + 1 >= argc) {
-                qk_eputs("head: option -n needs a count\n");
-                return 1;
+        if (argv[i][1] == 'n' || argv[i][1] == 'c') {
+            int mode_bytes = argv[i][1] == 'c';
+
+            if (argv[i][2] == '\0') {
+                if (i + 1 >= argc) {
+                    qk_eputs("head: option -n/-c needs a count\n");
+                    return 1;
+                }
+                limit = qk_atoi(argv[i + 1]);
+                bytes = mode_bytes;
+                i += 2;
+                continue;
             }
-            limit = qk_atoi(argv[i + 1]);
-            i += 2;
-            continue;
-        }
-        if (argv[i][1] == 'n') {
             limit = qk_atoi(argv[i] + 2);
+            bytes = mode_bytes;
             i++;
             continue;
         }
         if (argv[i][1] >= '0' && argv[i][1] <= '9') {
             limit = qk_atoi(argv[i] + 1);
+            bytes = 0;
             i++;
             continue;
         }
         if (argv[i][1] == '-' && argv[i][2] == '\0') {
             break;
         }
-        qk_eputs("usage: head [-n COUNT] [FILE...]\n");
+        qk_eputs("usage: head [-n COUNT | -c COUNT] [FILE...]\n");
         return 1;
     }
     if (limit < 0)
         limit = 0;
     if (i >= argc)
-        return head_fd(0, "stdin", limit);
+        return head_fd(0, "stdin", limit, bytes);
     int files = argc - i;
 
     for (; i < argc; i++) {
@@ -92,7 +108,7 @@ int main(int argc, char **argv)
             qk_puts(argv[i]);
             qk_puts(" <==\n");
         }
-        if (head_fd(fd, argv[i], limit) != 0)
+        if (head_fd(fd, argv[i], limit, bytes) != 0)
             status = 1;
         if (fd != 0)
             qk_close(fd);
