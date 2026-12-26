@@ -279,3 +279,14 @@ int qk_gethostbyname(const char *name, unsigned int *addr)
 {
     return (int)qk_syscall2(QK_SYS_gethostbyname, (long)name, (long)addr);
 }
+
+int qk_listen(int fd, int backlog)
+{
+    return (int)qk_syscall2(QK_SYS_listen, fd, backlog);
+}
+
+int qk_accept(int fd, struct qk_sockaddr_in *addr)
+{
+    return (int)qk_syscall3(QK_SYS_accept, fd, (long)addr,
+                            addr ? (long)sizeof(*addr) : 0);
+}

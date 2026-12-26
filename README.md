@@ -44,6 +44,7 @@ programs/qpm.c             qpm [-r REPO] list|info|install|remove (package manag
 programs/mv.c              mv SOURCE DEST (rename, copy+unlink across filesystems)
 programs/uname.c           uname [-asnrvm] (kernel identification)
 programs/wget.c            wget URL [OUT] (HTTP/1.0 GET client)
+programs/tcpserv.c         tcpserv PORT (one-connection TCP echo server)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -56,7 +57,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf ... build/mv.elf build/uname.elf build/wget.elf (18 programs)
+ls build/*.elf       # build/sh.elf ... build/mv.elf build/uname.elf build/wget.elf build/tcpserv.elf (19 programs)
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -77,11 +78,11 @@ make run             # QEMU
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
 `/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv`,
-`/bin/uname` and `/bin/wget` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
+`/bin/uname`, `/bin/wget` and `/bin/tcpserv` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
 `/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/bin/jobtest`,
 `/bin/socktest`, `/etc/hosts`, `/etc/motd`, the example kernel module
 `/lib/modules/hello.ko` and the `/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 31 files). In the QimingOS shell:
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 32 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -164,6 +165,22 @@ IPv4 address or a name resolved with `qk_gethostbyname`, sends `GET` with a
 or truncating it) or prints it to stdout when no output path is given, and
 exits 1 on connection, protocol or file errors.
 
+`tcpserv` is a one-connection TCP echo server built on the socket server
+calls (syscalls 40 `listen` and 41 `accept`):
+
+```
+qiming> run /bin/tcpserv 18080
+tcpserv: listening on port 18080
+```
+
+It binds `0.0.0.0:PORT`, listens with a backlog of one connection, accepts
+the first client (printing `tcpserv: connection from A.B.C.D:P`), echoes
+every byte back until the client closes the connection, prints
+`tcpserv: connection closed (N bytes echoed)` and exits 0.  It is meant to
+be reached through a QEMU user-mode port forward
+(`-netdev user,id=net0,hostfwd=tcp:127.0.0.1:HOSTPORT-:18080 -device
+e1000,netdev=net0`), which is how `scripts/test.py` tests it.
+
 `qpm` is a small package manager prototype for the format in
 [docs/package-format.md](https://github.com/917854188/qiming-os/blob/main/docs/package-format.md):
 it reads a local directory repository (`/repo` by default, `-r REPO` to
@@ -184,7 +201,7 @@ simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
 `fork`, `execve`, `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`,
 `dup2`, `brk`, `mmap`, `munmap`, `ioctl`, `sigaction`, `sigreturn`, `exit`,
 `getpid`, `nanosleep`, `sched_yield`, `socket`, `bind`, `connect`, `sendto`,
-`recvfrom`, `gethostbyname`.
+`recvfrom`, `listen`, `accept`, `gethostbyname`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
@@ -208,7 +225,8 @@ with `-EINTR` after a `SIGCONT`.  `ioctl` supports
 `struct qk_winsize`); other requests return `-ENOTTY`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
 changes (the kernel repo is the source of truth).  The socket wrappers are
-`qk_socket`, `qk_bind`, `qk_connect`, `qk_sendto` and `qk_recvfrom` with
+`qk_socket`, `qk_bind`, `qk_connect`, `qk_sendto`, `qk_recvfrom`,
+`qk_listen` and `qk_accept` with
 `qk_gethostbyname` resolving `/etc/hosts` and DNS names to a network-order
 IPv4 address, and
 `struct qk_sockaddr_in` (`qk_htons`/`qk_htonl` convert to network byte order);
