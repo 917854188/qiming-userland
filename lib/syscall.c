@@ -290,3 +290,33 @@ int qk_accept(int fd, struct qk_sockaddr_in *addr)
     return (int)qk_syscall3(QK_SYS_accept, fd, (long)addr,
                             addr ? (long)sizeof(*addr) : 0);
 }
+
+unsigned int qk_getuid(void)
+{
+    return (unsigned int)qk_syscall1(QK_SYS_getuid, 0);
+}
+
+unsigned int qk_getgid(void)
+{
+    return (unsigned int)qk_syscall1(QK_SYS_getgid, 0);
+}
+
+int qk_setuid(unsigned int uid)
+{
+    return (int)qk_syscall1(QK_SYS_setuid, (long)uid);
+}
+
+int qk_setgid(unsigned int gid)
+{
+    return (int)qk_syscall1(QK_SYS_setgid, (long)gid);
+}
+
+int qk_chmod(const char *path, unsigned int mode)
+{
+    return (int)qk_syscall2(QK_SYS_chmod, (long)path, (long)mode);
+}
+
+int qk_chown(const char *path, unsigned int uid, unsigned int gid)
+{
+    return (int)qk_syscall3(QK_SYS_chown, (long)path, (long)uid, (long)gid);
+}

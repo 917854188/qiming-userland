@@ -6,7 +6,8 @@ operating system with its own kernel.
 
 This repository is separate from the kernel so that ordinary programs
 (`sh`, `echo`, `cat`, `ls`, `rm`, `mkdir`, `kill`, `cp`, `touch`, `head`,
-`tail`, `wc`, `grep`, `sleep`, `qpm`, `mv`, `uname`), the C library and the
+`tail`, `wc`, `grep`, `sleep`, `qpm`, `mv`, `uname`, `wget`, `tcpserv`, `id`,
+`chmod`, `chown`, `su`), the C library and the
 system-call wrappers are
 developed, reviewed and tested on their own, the way a Linux distribution
 keeps its userland apart from the kernel.
@@ -29,7 +30,7 @@ programs/sh.c              shell: interactive, -c, quoting, ';', pipes '|',
                            jobs/fg/bg builtins, fork/execve
 programs/echo.c            echo [-n] WORDS
 programs/cat.c             cat [FILE...]
-programs/ls.c              ls [-a] [-l] [PATH...]
+programs/ls.c              ls [-a] [-l] [PATH...] (-l prints mode/uid/gid/size)
 programs/rm.c              rm FILE... (unlink syscall)
 programs/mkdir.c           mkdir DIR... (mkdir syscall, ramfs)
 programs/kill.c            kill [-SIGNAL] PID... (kill syscall; CONT/STOP/TSTP)
@@ -45,6 +46,10 @@ programs/mv.c              mv SOURCE DEST (rename, copy+unlink across filesystem
 programs/uname.c           uname [-asnrvm] (kernel identification)
 programs/wget.c            wget URL [OUT] (HTTP/1.0 GET client)
 programs/tcpserv.c         tcpserv PORT (one-connection TCP echo server)
+programs/id.c              id (prints uid=NAME(uid) gid=NAME(gid))
+programs/chmod.c           chmod MODE FILE... (octal permission bits)
+programs/chown.c           chown UID[:GID] FILE... (root only)
+programs/su.c              su [--print-ids] [USER [CMD...]] (setuid-root)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -57,7 +62,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf ... build/mv.elf build/uname.elf build/wget.elf build/tcpserv.elf (19 programs)
+ls build/*.elf       # build/sh.elf ... build/wget.elf build/tcpserv.elf build/id.elf build/chmod.elf build/chown.elf build/su.elf (23 programs)
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -78,11 +83,13 @@ make run             # QEMU
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
 `/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv`,
-`/bin/uname`, `/bin/wget` and `/bin/tcpserv` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
+`/bin/uname`, `/bin/wget`, `/bin/tcpserv`, `/bin/id`, `/bin/chmod`,
+`/bin/chown` and `/bin/su` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
 `/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/bin/jobtest`,
-`/bin/socktest`, `/etc/hosts`, `/etc/motd`, the example kernel module
-`/lib/modules/hello.ko` and the `/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 32 files). In the QimingOS shell:
+`/bin/socktest`, `/bin/permtest`, `/etc/hosts`, `/etc/motd`, `/etc/passwd`,
+the example kernel module `/lib/modules/hello.ko` and the `/repo` demo
+repository (`/repo/index.json`, `/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 38
+files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -181,6 +188,34 @@ be reached through a QEMU user-mode port forward
 (`-netdev user,id=net0,hostfwd=tcp:127.0.0.1:HOSTPORT-:18080 -device
 e1000,netdev=net0`), which is how `scripts/test.py` tests it.
 
+`id`, `chmod`, `chown` and `su` expose the multi-user permission syscalls
+(42..47):
+
+```
+qiming> run /bin/id
+uid=0(root) gid=0(root)
+qiming> run /bin/sh -c "echo x > /uf.txt; chmod 600 /uf.txt; chown 1000:1000 /uf.txt; ls -l /uf.txt"
+123 ... -rw------- 1000 1000        3  /uf.txt
+qiming> run /bin/su user /bin/id
+uid=1000(user) gid=1000(user)
+qiming> run /bin/su user /bin/chmod 600 /etc/motd
+chmod: /etc/motd: operation not permitted
+qiming> run /bin/su user /bin/cat /etc/passwd
+root:x:0:0:root:/root:/bin/sh
+user:x:1000:1000:user:/home/user:/bin/sh
+```
+
+`chmod MODE FILE...` takes an octal mode (`600`, `0755`, ...; at most four
+digits, including set-user-ID/set-group-ID/sticky). `chown UID[:GID] FILE...`
+takes numeric ids (`-1` keeps a field) and is root-only. `su [USER [CMD...]]`
+is a setuid-root program (mode 04755): it looks the user up in `/etc/passwd`
+(`root` and `user` are packed in the initrd), calls `setgid` then `setuid`,
+and executes `CMD` (default `/bin/sh`) with the remaining arguments; `su
+--print-ids` only prints `su: uid=U gid=G` after switching. The permission
+wrappers are `qk_getuid`, `qk_getgid`, `qk_setuid`, `qk_setgid`, `qk_chmod`
+and `qk_chown`; `struct qk_stat` carries `st_uid` and `st_gid` next to
+`st_mode`.
+
 `qpm` is a small package manager prototype for the format in
 [docs/package-format.md](https://github.com/917854188/qiming-os/blob/main/docs/package-format.md):
 it reads a local directory repository (`/repo` by default, `-r REPO` to
@@ -192,7 +227,8 @@ as shown above.
 
 Without a `qiming-userland` checkout the kernel still builds; the initrd
 simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
-`devtest`, `sighandler`, `motd` and the `/repo` demo repository.
+`devtest`, `sighandler`, `jobtest`, `socktest`, `permtest`, `hosts`, `motd`,
+`passwd`, the example module and the `/repo` demo repository.
 
 ## System calls used
 
@@ -201,7 +237,8 @@ simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
 `fork`, `execve`, `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`,
 `dup2`, `brk`, `mmap`, `munmap`, `ioctl`, `sigaction`, `sigreturn`, `exit`,
 `getpid`, `nanosleep`, `sched_yield`, `socket`, `bind`, `connect`, `sendto`,
-`recvfrom`, `listen`, `accept`, `gethostbyname`.
+`recvfrom`, `listen`, `accept`, `gethostbyname`, `getuid`, `getgid`,
+`setuid`, `setgid`, `chmod`, `chown`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
@@ -230,10 +267,10 @@ changes (the kernel repo is the source of truth).  The socket wrappers are
 `qk_gethostbyname` resolving `/etc/hosts` and DNS names to a network-order
 IPv4 address, and
 `struct qk_sockaddr_in` (`qk_htons`/`qk_htonl` convert to network byte order);
-only `QK_AF_INET` sockets are supported, UDP sockets and a client-only TCP
-stream (no `listen`/`accept`), blocking reads, and `QK_ENOTSOCK`/
-`QK_ECONNREFUSED`/`QK_ETIMEDOUT`/`QK_EADDRINUSE` are reported through
-`qk_strerror`.
+only `QK_AF_INET` sockets are supported, UDP sockets and TCP streams (client
+via `connect` and server via `listen`/`accept`), blocking reads, and
+`QK_ENOTSOCK`/`QK_ECONNREFUSED`/`QK_ETIMEDOUT`/`QK_EADDRINUSE` are reported
+through `qk_strerror`.
 
 ## Contributing
 

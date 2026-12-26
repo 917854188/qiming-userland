@@ -11,9 +11,9 @@ CFLAGS := -std=gnu11 -ffreestanding -fno-pie -fno-pic -fno-builtin \
 	-march=x86-64 -mno-avx -mno-avx2 \
 	-fno-stack-protector -fno-asynchronous-unwind-tables \
 	-Wall -Wextra -O2 -Iinclude
-LDFLAGS := -nostdlib -static -z max-page-size=0x1000 --build-id=none -T user.ld
+LDFLAGS := -nostdlib -static -s -z max-page-size=0x1000 --build-id=none -T user.ld
 
-PROGS := sh echo cat ls rm mkdir kill cp touch head tail wc grep sleep qpm mv uname wget tcpserv
+PROGS := sh echo cat ls rm mkdir kill cp touch head tail wc grep sleep qpm mv uname wget tcpserv id chmod chown su
 LIB_SRCS := lib/syscall.c lib/string.c lib/stdio.c
 LIB_OBJS := $(patsubst lib/%.c,$(BUILD)/lib/%.o,$(LIB_SRCS))
 CRT0 := $(BUILD)/lib/crt0.o
