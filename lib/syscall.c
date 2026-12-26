@@ -243,3 +243,34 @@ void qk_exit(int status)
     for (;;)
         ;
 }
+
+int qk_socket(int domain, int type, int protocol)
+{
+    return (int)qk_syscall3(QK_SYS_socket, domain, type, protocol);
+}
+
+int qk_bind(int fd, const struct qk_sockaddr_in *addr)
+{
+    return (int)qk_syscall3(QK_SYS_bind, fd, (long)addr,
+                            addr ? (long)sizeof(*addr) : 0);
+}
+
+int qk_connect(int fd, const struct qk_sockaddr_in *addr)
+{
+    return (int)qk_syscall3(QK_SYS_connect, fd, (long)addr,
+                            addr ? (long)sizeof(*addr) : 0);
+}
+
+long qk_sendto(int fd, const void *buf, unsigned long len,
+               const struct qk_sockaddr_in *addr)
+{
+    return qk_syscall6(QK_SYS_sendto, fd, (long)buf, (long)len, 0,
+                       (long)addr, addr ? (long)sizeof(*addr) : 0);
+}
+
+long qk_recvfrom(int fd, void *buf, unsigned long len,
+                 struct qk_sockaddr_in *addr)
+{
+    return qk_syscall6(QK_SYS_recvfrom, fd, (long)buf, (long)len, 0,
+                       (long)addr, addr ? (long)sizeof(*addr) : 0);
+}

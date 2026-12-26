@@ -42,6 +42,22 @@ int qk_uname(struct qk_utsname *buf);
 long qk_fork(void);
 int qk_execve(const char *path, char *const argv[], char *const envp[]);
 int qk_pipe(int fds[2]);
+int qk_socket(int domain, int type, int protocol);
+int qk_bind(int fd, const struct qk_sockaddr_in *addr);
+int qk_connect(int fd, const struct qk_sockaddr_in *addr);
+long qk_sendto(int fd, const void *buf, unsigned long len,
+               const struct qk_sockaddr_in *addr);
+long qk_recvfrom(int fd, void *buf, unsigned long len,
+                 struct qk_sockaddr_in *addr);
+static inline unsigned short qk_htons(unsigned short v)
+{
+    return (unsigned short)((v >> 8) | (v << 8));
+}
+static inline unsigned int qk_htonl(unsigned int v)
+{
+    return ((v & 0x000000ffu) << 24) | ((v & 0x0000ff00u) << 8) |
+           ((v & 0x00ff0000u) >> 8) | ((v & 0xff000000u) >> 24);
+}
 int qk_dup2(int oldfd, int newfd);
 long qk_wait4(long pid, int *status, int options);
 long qk_waitpid(long pid, int *status, int options);

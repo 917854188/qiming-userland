@@ -160,6 +160,16 @@ const char *qk_strerror(long err)
     case -QK_ERANGE:       return "result out of range";
     case -QK_ENAMETOOLONG: return "file name too long";
     case -QK_ENOSYS:       return "not implemented";
+    case -QK_ENOTSOCK:     return "socket operation on non-socket";
+    case -QK_EAFNOSUPPORT: return "address family not supported";
+    case -QK_EADDRINUSE:   return "address already in use";
+    case -QK_ENETUNREACH:  return "network is unreachable";
+    case -QK_ECONNRESET:   return "connection reset by peer";
+    case -QK_EISCONN:      return "transport endpoint is already connected";
+    case -QK_ENOTCONN:     return "transport endpoint is not connected";
+    case -QK_ETIMEDOUT:    return "connection timed out";
+    case -QK_ECONNREFUSED: return "connection refused";
+    case -QK_EHOSTUNREACH: return "no route to host";
     default:               return "error";
     }
 }

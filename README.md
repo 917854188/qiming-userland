@@ -43,6 +43,7 @@ programs/sleep.c           sleep SECONDS... (qk_nanosleep)
 programs/qpm.c             qpm [-r REPO] list|info|install|remove (package manager)
 programs/mv.c              mv SOURCE DEST (rename, copy+unlink across filesystems)
 programs/uname.c           uname [-asnrvm] (kernel identification)
+programs/wget.c            wget URL [OUT] (HTTP/1.0 GET client)
 user.ld                    link script: static non-PIE at 0x400000, RX + RW segments
 ```
 
@@ -55,7 +56,7 @@ tree. The kernel loads the image, builds the initial stack frame
 
 ```sh
 make                 # gcc + ld + binutils
-ls build/*.elf       # build/sh.elf ... build/qpm.elf build/mv.elf build/uname.elf (17 programs)
+ls build/*.elf       # build/sh.elf ... build/mv.elf build/uname.elf build/wget.elf (18 programs)
 ```
 
 The compiler flags pin the baseline x86-64 ISA (no SSE/AVX, no red zone, no
@@ -75,11 +76,12 @@ make run             # QEMU
 
 The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
-`/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv` and
-`/bin/uname` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
+`/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv`,
+`/bin/uname` and `/bin/wget` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
 `/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/bin/jobtest`,
-`/etc/motd` and the `/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 27 files). In the QimingOS shell:
+`/bin/socktest`, `/etc/motd`, the example kernel module
+`/lib/modules/hello.ko` and the `/repo` demo repository (`/repo/index.json`,
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 30 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -145,6 +147,22 @@ background (`[N] PID`), `jobs` lists jobs (`Running`/`Stopped`/`Done`),
 the foreground; Ctrl-Z (`^Z`) stops the foreground command and turns it into
 a stopped job. The shell ignores `SIGINT` and `SIGTSTP` itself.
 
+`wget` is a minimal HTTP/1.0 GET client:
+
+```
+qiming> run /bin/wget http://10.0.2.2:8000/hello.txt /dl.txt
+wget: connecting to 10.0.2.2:8000
+wget: HTTP/1.0 200 OK
+wget: saved 21 bytes to /dl.txt
+qiming> run /bin/cat /dl.txt
+hello from the socket
+```
+
+It accepts `http://IP[:PORT]/PATH` (default port 80), sends `GET` with a
+`Host` header, requires a `200` status, writes the body to `OUT` (creating
+or truncating it) or prints it to stdout when no output path is given, and
+exits 1 on connection, protocol or file errors.
+
 `qpm` is a small package manager prototype for the format in
 [docs/package-format.md](https://github.com/917854188/qiming-os/blob/main/docs/package-format.md):
 it reads a local directory repository (`/repo` by default, `-r REPO` to
@@ -164,7 +182,8 @@ simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
 `chdir`, `fchdir`, `getdents64`, `mkdir`, `unlink`, `rename`, `uname`,
 `fork`, `execve`, `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`,
 `dup2`, `brk`, `mmap`, `munmap`, `ioctl`, `sigaction`, `sigreturn`, `exit`,
-`getpid`, `nanosleep`, `sched_yield`.
+`getpid`, `nanosleep`, `sched_yield`, `socket`, `bind`, `connect`, `sendto`,
+`recvfrom`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
@@ -187,7 +206,13 @@ with `-EINTR` after a `SIGCONT`.  `ioctl` supports
 `TIOCGWINSZ` on the console and `/dev/tty` (returns 80x25 in
 `struct qk_winsize`); other requests return `-ENOTTY`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
-changes (the kernel repo is the source of truth).
+changes (the kernel repo is the source of truth).  The socket wrappers are
+`qk_socket`, `qk_bind`, `qk_connect`, `qk_sendto` and `qk_recvfrom` with
+`struct qk_sockaddr_in` (`qk_htons`/`qk_htonl` convert to network byte order);
+only `QK_AF_INET` sockets are supported, UDP sockets and a client-only TCP
+stream (no `listen`/`accept`), blocking reads, and `QK_ENOTSOCK`/
+`QK_ECONNREFUSED`/`QK_ETIMEDOUT`/`QK_EADDRINUSE` are reported through
+`qk_strerror`.
 
 ## Contributing
 
