@@ -4,7 +4,8 @@
  *
  *   wget http://HOST[:PORT]/PATH [OUTFILE]
  *
- * HOST must be a dotted-quad IPv4 address (there is no DNS resolver yet).
+ * HOST is a dotted-quad IPv4 address or a host name resolved with
+ * gethostbyname() (/etc/hosts or the DNS server configured by DHCP).
  * The body is written to OUTFILE (created/truncated) or to standard output
  * when no file is given.  A minimal HTTP/1.0 GET is sent with
  * "Connection: close" and the response is read until the server closes the
@@ -131,8 +132,27 @@ int main(int argc, char **argv)
         return 2;
     }
     if (parse_ip(host_start, &ip, &end) != 0) {
-        qk_eputs("wget: invalid IPv4 address (use http://A.B.C.D[:PORT]/PATH)\n");
-        return 2;
+        char host[256];
+        int hl = 0;
+        const char *q = host_start;
+        while (*q && *q != ':' && *q != '/' && hl < (int)sizeof(host) - 1) {
+            host[hl++] = *q++;
+        }
+        host[hl] = '\0';
+        if (hl == 0) {
+            qk_eputs("wget: invalid host name (use http://HOST[:PORT]/PATH)\n");
+            return 2;
+        }
+        {
+            unsigned int netip = 0;
+            int hr = qk_gethostbyname(host, &netip);
+            if (hr != 0) {
+                qk_printf("wget: %s: %s\n", host, qk_strerror(hr));
+                return 1;
+            }
+            ip = qk_htonl(netip);
+        }
+        end = q;
     }
     p = end;
     if (*p == ':') {
@@ -171,7 +191,7 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Build the HTTP/1.0 request (Host carries the literal dotted quad). */
+    /* Build the HTTP/1.0 request (Host carries the name or address as given). */
     memcpy(req + req_len, "GET ", 4);
     req_len += 4;
     for (const char *q = path; *q && req_len < (int)sizeof(req) - 128; q++)

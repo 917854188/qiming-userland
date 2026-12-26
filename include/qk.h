@@ -49,6 +49,7 @@ long qk_sendto(int fd, const void *buf, unsigned long len,
                const struct qk_sockaddr_in *addr);
 long qk_recvfrom(int fd, void *buf, unsigned long len,
                  struct qk_sockaddr_in *addr);
+int qk_gethostbyname(const char *name, unsigned int *addr);
 static inline unsigned short qk_htons(unsigned short v)
 {
     return (unsigned short)((v >> 8) | (v << 8));

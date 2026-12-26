@@ -79,9 +79,9 @@ The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv`,
 `/bin/uname` and `/bin/wget` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
 `/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/bin/jobtest`,
-`/bin/socktest`, `/etc/motd`, the example kernel module
+`/bin/socktest`, `/etc/hosts`, `/etc/motd`, the example kernel module
 `/lib/modules/hello.ko` and the `/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 30 files). In the QimingOS shell:
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 31 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -158,8 +158,9 @@ qiming> run /bin/cat /dl.txt
 hello from the socket
 ```
 
-It accepts `http://IP[:PORT]/PATH` (default port 80), sends `GET` with a
-`Host` header, requires a `200` status, writes the body to `OUT` (creating
+It accepts `http://HOST[:PORT]/PATH` (default port 80) where `HOST` is an
+IPv4 address or a name resolved with `qk_gethostbyname`, sends `GET` with a
+`Host` header (the name or address as given), requires a `200` status, writes the body to `OUT` (creating
 or truncating it) or prints it to stdout when no output path is given, and
 exits 1 on connection, protocol or file errors.
 
@@ -183,7 +184,7 @@ simply ships only the built-in `init`, `hello`, `sigtest`, `heaptest`,
 `fork`, `execve`, `wait4`, `waitpid`, `kill`, `gettimeofday`, `pipe`,
 `dup2`, `brk`, `mmap`, `munmap`, `ioctl`, `sigaction`, `sigreturn`, `exit`,
 `getpid`, `nanosleep`, `sched_yield`, `socket`, `bind`, `connect`, `sendto`,
-`recvfrom`.
+`recvfrom`, `gethostbyname`.
 `qk_syscall6` passes all six argument registers (`RDI`, `RSI`, `RDX`, `R10`,
 `R8`, `R9`); the `qk_brk`/`qk_mmap`/`qk_munmap` wrappers build on it, and
 `mmap` accepts only anonymous private mappings (`fd=-1`, `offset=0`,
@@ -208,6 +209,8 @@ with `-EINTR` after a `SIGCONT`.  `ioctl` supports
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI
 changes (the kernel repo is the source of truth).  The socket wrappers are
 `qk_socket`, `qk_bind`, `qk_connect`, `qk_sendto` and `qk_recvfrom` with
+`qk_gethostbyname` resolving `/etc/hosts` and DNS names to a network-order
+IPv4 address, and
 `struct qk_sockaddr_in` (`qk_htons`/`qk_htonl` convert to network byte order);
 only `QK_AF_INET` sockets are supported, UDP sockets and a client-only TCP
 stream (no `listen`/`accept`), blocking reads, and `QK_ENOTSOCK`/

@@ -274,3 +274,8 @@ long qk_recvfrom(int fd, void *buf, unsigned long len,
     return qk_syscall6(QK_SYS_recvfrom, fd, (long)buf, (long)len, 0,
                        (long)addr, addr ? (long)sizeof(*addr) : 0);
 }
+
+int qk_gethostbyname(const char *name, unsigned int *addr)
+{
+    return (int)qk_syscall2(QK_SYS_gethostbyname, (long)name, (long)addr);
+}
