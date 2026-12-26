@@ -6,13 +6,21 @@
  *   sh -c COMMAND      execute one command line and exit with its status
  *
  * Syntax: words separated by whitespace; '...' and "..." quoting; backslash
- * escapes; several commands per line separated by ';'; pipelines with '|'
- * (up to 4 stages); redirections '<' (stdin), '>' (stdout, truncate) and '>>'
- * (stdout, append); trailing "#" starts a comment.  Builtins: cd [dir], pwd,
- * echo [-n] words, exit [code], help.  Anything else is execve()d - by path
- * if it contains '/', otherwise from /bin.  A command that is not found makes
- * the shell status 127; a non-zero exit from any pipeline stage is reported
- * as the status of the last stage.
+ * escapes; several commands per line separated by ';'; a trailing '&' starts
+ * a command in the background; pipelines with '|' (up to 4 stages);
+ * redirections '<' (stdin), '>' (stdout, truncate) and '>>' (stdout, append);
+ * trailing "#" starts a comment.  Builtins: cd [dir], pwd, echo [-n] words,
+ * jobs, fg [%id], bg [%id], exit [code], help.  Anything else is execve()d -
+ * by path if it contains '/', otherwise from /bin.  A command that is not
+ * found makes the shell status 127; a non-zero exit from any pipeline stage
+ * is reported as the status of the last stage.
+ *
+ * Job control: the shell keeps a table of background and stopped jobs.
+ * A foreground command that is stopped (SIGTSTP from Ctrl-Z, or SIGSTOP)
+ * becomes a job; `jobs` lists jobs as Running/Stopped/Done, `bg %N` resumes
+ * a stopped job in the background and `fg %N` resumes it and waits for it in
+ * the foreground.  The shell itself ignores SIGINT and SIGTSTP so Ctrl-C and
+ * Ctrl-Z only affect the foreground program.
  */
 #include <qk.h>
 #include <qiming/syscall.h>
@@ -21,6 +29,9 @@
 #define ARG_MAX    24
 #define PATH_BUF   160
 #define MAX_STAGES 4
+#define JOB_MAX    8
+#define JOB_PIDS   4
+#define CMD_MAX    72
 
 struct stage {
     int argc;
@@ -30,9 +41,21 @@ struct stage {
     int out_append;
 };
 
+struct job {
+    int used;
+    int id;
+    int npids;
+    long pids[JOB_PIDS]; /* 0 marks a child that has been reaped */
+    int state;           /* 0 running, 1 stopped, 2 done */
+    int status;
+    char cmd[CMD_MAX];
+};
+
 static int last_status;
 static char store[LINE_MAX * 2];
 static size_t store_used;
+static struct job jobs[JOB_MAX];
+static int next_job = 1;
 
 static int copy_path(char *out, unsigned long cap, const char *a, const char *b)
 {
@@ -73,6 +96,168 @@ static int put_str_fd(int fd, const char *s)
         off += (size_t)w;
     }
     return 0;
+}
+
+static int status_code(int st)
+{
+    if (QK_WIFSTOPPED(st))
+        return 128 + QK_WSTOPSIG(st);
+    if (QK_WIFSIGNALED(st))
+        return 128 + QK_WTERMSIG(st);
+    return QK_WEXITSTATUS(st);
+}
+
+static void copy_cmd(char *dst, size_t cap, const char *src, size_t len)
+{
+    if (len >= cap)
+        len = cap - 1;
+    while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\t'))
+        len--;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+/* Join the stages' words with spaces, e.g. "sleep 5 | cat". */
+static void stages_text(struct stage *stages, int n, char *out, size_t cap)
+{
+    size_t used = 0;
+
+    if (cap == 0)
+        return;
+    out[0] = '\0';
+    for (int i = 0; i < n; i++) {
+        if (i > 0 && used + 3 < cap) {
+            out[used++] = ' ';
+            out[used++] = '|';
+            out[used++] = ' ';
+        }
+        for (int a = 0; a < stages[i].argc; a++) {
+            const char *w = stages[i].argv[a];
+            size_t wl = strlen(w);
+
+            if (a > 0 && used + 1 < cap)
+                out[used++] = ' ';
+            if (used + wl >= cap)
+                wl = cap - 1 - used;
+            memcpy(out + used, w, wl);
+            used += wl;
+        }
+    }
+    out[used] = '\0';
+}
+
+static struct job *job_alloc(void)
+{
+    for (int i = 0; i < JOB_MAX; i++) {
+        if (!jobs[i].used)
+            return &jobs[i];
+    }
+    /* Reuse a done job nobody has looked at yet. */
+    for (int i = 0; i < JOB_MAX; i++) {
+        if (jobs[i].state == 2) {
+            jobs[i].used = 0;
+            return &jobs[i];
+        }
+    }
+    return 0;
+}
+
+static struct job *job_find(const char *arg)
+{
+    if (!arg || !*arg) {
+        struct job *best = 0;
+
+        for (int i = 0; i < JOB_MAX; i++) {
+            if (jobs[i].used && (!best || jobs[i].id > best->id))
+                best = &jobs[i];
+        }
+        return best;
+    }
+    const char *s = arg;
+
+    if (*s == '%')
+        s++;
+    int id = (int)qk_atoi(s);
+
+    if (id <= 0)
+        return 0;
+    for (int i = 0; i < JOB_MAX; i++) {
+        if (jobs[i].used && jobs[i].id == id)
+            return &jobs[i];
+    }
+    return 0;
+}
+
+/* Reap finished background jobs without blocking. */
+static void jobs_reap(void)
+{
+    for (int j = 0; j < JOB_MAX; j++) {
+        struct job *jb = &jobs[j];
+
+        if (!jb->used || jb->state == 2)
+            continue;
+        int still = 0;
+        int last_st = jb->status;
+
+        for (int i = 0; i < jb->npids; i++) {
+            if (jb->pids[i] == 0)
+                continue;
+            int st = 0;
+            int options = QK_WNOHANG | (jb->state == 1 ? QK_WUNTRACED : 0);
+            long w = qk_wait4(jb->pids[i], &st, options);
+
+            if (w == 0) {
+                still = 1;
+                continue;
+            }
+            if (w > 0) {
+                if (QK_WIFSTOPPED(st)) {
+                    still = 1;
+                } else {
+                    last_st = st;
+                    jb->pids[i] = 0;
+                }
+            } else {
+                jb->pids[i] = 0;
+            }
+        }
+        if (!still) {
+            jb->state = 2;
+            jb->status = last_st;
+        }
+    }
+}
+
+/* Wait for the stopped background job `jb` in the foreground: resume it and
+ * wait for every child.  Returns the job's exit status or 128 + signal. */
+static int job_fg_wait(struct job *jb)
+{
+    int last = 1;
+
+    for (int i = 0; i < jb->npids; i++) {
+        if (jb->pids[i] == 0)
+            continue;
+        int st = 0;
+        long w = qk_wait4(jb->pids[i], &st, QK_WUNTRACED);
+
+        if (w < 0) {
+            jb->pids[i] = 0;
+            continue;
+        }
+        if (QK_WIFSTOPPED(st)) {
+            jb->state = 1;
+            qk_printf("[%d] Stopped %s\n", jb->id, jb->cmd);
+            return 128 + QK_WSTOPSIG(st);
+        }
+        jb->pids[i] = 0;
+        if (QK_WIFSIGNALED(st)) {
+            qk_eputs("sh: killed by signal ");
+            qk_printf("%d\n", QK_WTERMSIG(st));
+        }
+        last = status_code(st);
+    }
+    jb->used = 0;
+    return last;
 }
 
 static int run_builtin(int argc, char *const argv[], int *handled)
@@ -135,10 +320,52 @@ static int run_builtin(int argc, char *const argv[], int *handled)
         }
         return 0;
     }
+    if (strcmp(argv[0], "jobs") == 0) {
+        jobs_reap();
+        for (int i = 0; i < JOB_MAX; i++) {
+            struct job *jb = &jobs[i];
+
+            if (!jb->used)
+                continue;
+            const char *name = "Running";
+
+            if (jb->state == 1)
+                name = "Stopped";
+            else if (jb->state == 2)
+                name = "Done";
+            qk_printf("[%d] %s %s\n", jb->id, name, jb->cmd);
+            if (jb->state == 2)
+                jb->used = 0;
+        }
+        return 0;
+    }
+    if (strcmp(argv[0], "fg") == 0 || strcmp(argv[0], "bg") == 0) {
+        int is_fg = (argv[0][0] == 'f');
+        struct job *jb = job_find(argc > 1 ? argv[1] : 0);
+
+        if (!jb) {
+            qk_eputs("sh: ");
+            qk_eputs(argv[0]);
+            qk_eputs(": no such job\n");
+            return 1;
+        }
+        for (int i = 0; i < jb->npids; i++) {
+            if (jb->pids[i] != 0)
+                qk_kill(jb->pids[i], QK_SIGCONT);
+        }
+        jb->state = 0;
+        if (!is_fg) {
+            qk_printf("[%d] %s &\n", jb->id, jb->cmd);
+            return 0;
+        }
+        qk_printf("[%d] %s\n", jb->id, jb->cmd);
+        return job_fg_wait(jb);
+    }
     if (strcmp(argv[0], "help") == 0) {
-        qk_puts("qiming-sh builtins: cd [dir] pwd echo [-n] exit [code] help\n");
+        qk_puts("qiming-sh builtins: cd [dir] pwd echo [-n] exit [code] jobs "
+                "fg [%job] bg [%job] help\n");
         qk_puts("other commands run from /bin or by path; ';' separates commands,"
-                " '|' makes a pipeline, '<' '>' '>>' redirect\n");
+                " '&' backgrounds, '|' makes a pipeline, '<' '>' '>>' redirect\n");
         return 0;
     }
     *handled = 0;
@@ -179,6 +406,28 @@ static int child_exec(const struct stage *st)
     return err == -QK_ENOENT ? 127 : 126;
 }
 
+/* Turn a stopped foreground child (or pipeline) into a job entry. */
+static void job_record_stopped(long *pids, int n, const char *cmd)
+{
+    struct job *jb = job_alloc();
+
+    if (!jb) {
+        qk_eputs("sh: too many jobs\n");
+        for (int i = 0; i < n; i++)
+            qk_kill(pids[i], QK_SIGKILL);
+        return;
+    }
+    jb->used = 1;
+    jb->id = next_job++;
+    jb->npids = 0;
+    for (int i = 0; i < n && jb->npids < JOB_PIDS; i++)
+        jb->pids[jb->npids++] = pids[i];
+    jb->state = 1;
+    jb->status = 0;
+    copy_cmd(jb->cmd, sizeof jb->cmd, cmd, strlen(cmd));
+    qk_printf("[%d] Stopped %s\n", jb->id, jb->cmd);
+}
+
 /* One command without pipes or redirections: builtins run in the shell
  * process (so cd/exit affect the shell), external programs in a child. */
 static int run_simple(const struct stage *st)
@@ -204,7 +453,7 @@ static int run_simple(const struct stage *st)
     }
 
     int status = 0;
-    long w = qk_wait4(pid, &status, 0);
+    long w = qk_wait4(pid, &status, QK_WUNTRACED);
 
     if (w < 0) {
         qk_eputs("sh: wait4: ");
@@ -212,8 +461,16 @@ static int run_simple(const struct stage *st)
         qk_eputs("\n");
         return 1;
     }
-    if (status & 0x7f) {
-        int sig = status & 0x7f;
+    if (QK_WIFSTOPPED(status)) {
+        long pids[1] = { pid };
+        char cmd[CMD_MAX];
+
+        copy_cmd(cmd, sizeof cmd, st->argv[0], strlen(st->argv[0]));
+        job_record_stopped(pids, 1, cmd);
+        return 128 + QK_WSTOPSIG(status);
+    }
+    if (QK_WIFSIGNALED(status)) {
+        int sig = QK_WTERMSIG(status);
 
         qk_eputs("sh: ");
         qk_eputs(st->argv[0]);
@@ -221,14 +478,13 @@ static int run_simple(const struct stage *st)
         qk_printf("%d\n", sig);
         return 128 + sig;
     }
-    return (status >> 8) & 0xff;
+    return QK_WEXITSTATUS(status);
 }
 
-static int run_pipeline(struct stage *stages, int n)
+/* Fork every stage of a pipeline.  Returns 0 on success (pids[] filled with
+ * the started children) or -1. */
+static int spawn_pipeline(struct stage *stages, int n, long *pids)
 {
-    if (n == 1 && !stages[0].in_path && !stages[0].out_path)
-        return run_simple(&stages[0]);
-
     int pfd[MAX_STAGES][2];
 
     for (int i = 0; i < n - 1; i++) {
@@ -242,11 +498,10 @@ static int run_pipeline(struct stage *stages, int n)
                 qk_close(pfd[k][0]);
                 qk_close(pfd[k][1]);
             }
-            return 1;
+            return -1;
         }
     }
 
-    long pids[MAX_STAGES];
     int started = 0;
 
     for (int i = 0; i < n; i++) {
@@ -264,7 +519,7 @@ static int run_pipeline(struct stage *stages, int n)
                 int wst = 0;
                 qk_wait4(pids[k], &wst, 0);
             }
-            return 1;
+            return -1;
         }
         if (pid == 0) {
             if (i > 0)
@@ -317,25 +572,71 @@ static int run_pipeline(struct stage *stages, int n)
         qk_close(pfd[k][0]);
         qk_close(pfd[k][1]);
     }
+    return 0;
+}
+
+static int run_pipeline(struct stage *stages, int n, int background)
+{
+    char cmd[CMD_MAX];
+
+    stages_text(stages, n, cmd, sizeof cmd);
+    if (n == 1 && !stages[0].in_path && !stages[0].out_path && !background)
+        return run_simple(&stages[0]);
+
+    long pids[MAX_STAGES];
+    int started = 0;
+
+    if (spawn_pipeline(stages, n, pids) < 0)
+        return 1;
+    started = n;
+
+    if (background) {
+        struct job *jb = job_alloc();
+
+        if (!jb) {
+            qk_eputs("sh: too many jobs\n");
+            for (int i = 0; i < started; i++)
+                qk_kill(pids[i], QK_SIGKILL);
+            return 1;
+        }
+        jb->used = 1;
+        jb->id = next_job++;
+        jb->npids = 0;
+        for (int i = 0; i < started && jb->npids < JOB_PIDS; i++)
+            jb->pids[jb->npids++] = pids[i];
+        jb->state = 0;
+        jb->status = 0;
+        copy_cmd(jb->cmd, sizeof jb->cmd, cmd, strlen(cmd));
+        qk_printf("[%d] %ld\n", jb->id, pids[0]);
+        return 0;
+    }
 
     int last = 1;
 
     for (int i = 0; i < started; i++) {
         int status = 0;
-        long w = qk_wait4(pids[i], &status, 0);
+        long w = qk_wait4(pids[i], &status, QK_WUNTRACED);
+
+        if (w >= 0 && QK_WIFSTOPPED(status)) {
+            /* The first stopped stage freezes the whole job; record the
+             * stopped child and the not-yet-reaped stages behind it. */
+            job_record_stopped(pids + i, started - i, cmd);
+            return 128 + QK_WSTOPSIG(status);
+        }
         int code;
 
         if (w < 0) {
             code = 1;
-        } else if (status & 0x7f) {
-            int sig = status & 0x7f;
+        } else if (QK_WIFSIGNALED(status)) {
+            int sig = QK_WTERMSIG(status);
+
             if (i == started - 1) {
                 qk_eputs("sh: killed by signal ");
                 qk_printf("%d\n", sig);
             }
             code = 128 + sig;
         } else {
-            code = (status >> 8) & 0xff;
+            code = QK_WEXITSTATUS(status);
         }
         if (i == started - 1)
             last = code;
@@ -351,7 +652,8 @@ static int read_word(char **pp, char **out)
 
     while (*p == ' ' || *p == '\t')
         p++;
-    if (*p == '\0' || *p == ';' || *p == '|' || *p == '#' || *p == '<' || *p == '>')
+    if (*p == '\0' || *p == ';' || *p == '|' || *p == '#' || *p == '<' ||
+        *p == '>' || *p == '&')
         return 0;
 
     char *start = &store[store_used];
@@ -372,7 +674,7 @@ static int read_word(char **pp, char **out)
             }
         } else {
             if (c == ' ' || c == '\t' || c == ';' || c == '|' || c == '#' ||
-                c == '<' || c == '>')
+                c == '<' || c == '>' || c == '&')
                 break;
             if (c == '"' || c == '\'') {
                 quote = c;
@@ -406,7 +708,7 @@ static int read_word(char **pp, char **out)
 }
 
 /* Parse one pipeline stage: words plus optional redirections, stopping at
- * '|', ';', '#', end of line or the next redirection.  Returns 0 or -1. */
+ * '|', ';', '&', '#', end of line or the next redirection.  Returns 0 or -1. */
 static int parse_stage(char **pp, struct stage *st)
 {
     memset(st, 0, sizeof *st);
@@ -417,7 +719,7 @@ static int parse_stage(char **pp, struct stage *st)
         while (*p == ' ' || *p == '\t')
             p++;
         *pp = p;
-        if (*p == '\0' || *p == ';' || *p == '|' || *p == '#')
+        if (*p == '\0' || *p == ';' || *p == '|' || *p == '#' || *p == '&')
             return 0;
 
         if (*p == '<' || *p == '>') {
@@ -460,14 +762,16 @@ static int parse_stage(char **pp, struct stage *st)
     }
 }
 
-/* Execute a line that may hold several ';'-separated pipelines.  The line is
- * scanned but never modified; token text is stored in the static store. */
+/* Execute a line that may hold several ';'-separated pipelines (a trailing
+ * '&' backgrounds the command).  The line is scanned but never modified;
+ * token text is stored in the static store. */
 static int exec_line(char *p)
 {
     static struct stage stages[MAX_STAGES];
 
+    jobs_reap();
     for (;;) {
-        while (*p == ' ' || *p == '\t' || *p == ';')
+        while (*p == ' ' || *p == '\t' || *p == ';' || *p == '&')
             p++;
         if (*p == '\0' || *p == '#')
             break;
@@ -505,18 +809,21 @@ static int exec_line(char *p)
             }
             break;
         }
+        while (*p == ' ' || *p == '\t')
+            p++;
+        int background = (*p == '&');
 
         if (syntax) {
             last_status = 2;
         } else if (n > 0) {
-            last_status = run_pipeline(stages, n);
+            last_status = run_pipeline(stages, n, background);
         }
 
-        while (*p && *p != ';' && *p != '#')
+        while (*p && *p != ';' && *p != '&' && *p != '#')
             p++;
         if (*p == '#')
             break;
-        if (*p == ';') {
+        if (*p == ';' || *p == '&') {
             p++;
             continue;
         }
@@ -539,7 +846,7 @@ static int sh_getchar(void)
 
         if (n == -QK_EINTR) {
             inpos = inlen = 0;
-            return -2; /* Ctrl-C: discard the partial line */
+            return -2; /* Ctrl-C / Ctrl-Z: discard the partial line */
         }
         if (n <= 0)
             return -1;
@@ -549,19 +856,21 @@ static int sh_getchar(void)
     return (unsigned char)inbuf[inpos++];
 }
 
-static void sh_ignore_sigint(void)
+static void sh_ignore_signals(void)
 {
     struct qk_sigaction sa;
+
     sa.sa_handler = QK_SIG_IGN;
     sa.sa_flags = 0;
     sa.sa_restorer = 0;
     qk_sigaction(QK_SIGINT, &sa, 0);
+    qk_sigaction(QK_SIGTSTP, &sa, 0);
 }
 
 int main(int argc, char **argv)
 {
     last_status = 0;
-    sh_ignore_sigint();
+    sh_ignore_signals();
     if (argc >= 3 && strcmp(argv[1], "-c") == 0)
         return exec_line(argv[2]);
     if (argc >= 2) {
@@ -574,6 +883,7 @@ int main(int argc, char **argv)
         size_t len = 0;
         int eof = 0;
 
+        jobs_reap();
         qk_puts("$ ");
         while (len + 1 < sizeof line) {
             int c = sh_getchar();

@@ -25,13 +25,14 @@ lib/syscall.c              SYSCALL entry and thin wrappers (read/write/open/...)
 lib/string.c               memcpy/memset/strlen/strcmp/... and qk_atoi
 lib/stdio.c                qk_puts/qk_printf/qk_strerror
 programs/sh.c              shell: interactive, -c, quoting, ';', pipes '|',
-                           redirections '<' '>' '>>', builtins, fork/execve
+                           redirections '<' '>' '>>', '&' background jobs,
+                           jobs/fg/bg builtins, fork/execve
 programs/echo.c            echo [-n] WORDS
 programs/cat.c             cat [FILE...]
 programs/ls.c              ls [-a] [-l] [PATH...]
 programs/rm.c              rm FILE... (unlink syscall)
 programs/mkdir.c           mkdir DIR... (mkdir syscall, ramfs)
-programs/kill.c            kill [-SIGNAL] PID... (kill syscall)
+programs/kill.c            kill [-SIGNAL] PID... (kill syscall; CONT/STOP/TSTP)
 programs/cp.c              cp SOURCE DEST (copy a file through a 512-byte buffer)
 programs/touch.c           touch FILE... (create empty files)
 programs/head.c            head [-n N | -c N] [FILE...] (first lines/bytes, stdin default)
@@ -76,9 +77,9 @@ The initrd then contains `/bin/sh`, `/bin/echo`, `/bin/cat`, `/bin/ls`,
 `/bin/rm`, `/bin/mkdir`, `/bin/kill`, `/bin/cp`, `/bin/touch`, `/bin/head`,
 `/bin/tail`, `/bin/wc`, `/bin/grep`, `/bin/sleep`, `/bin/qpm`, `/bin/mv` and
 `/bin/uname` next to `/sbin/init`, `/bin/hello`, `/bin/sigtest`,
-`/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/etc/motd` and the
-`/repo` demo repository (`/repo/index.json`,
-`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 26 files). In the QimingOS shell:
+`/bin/heaptest`, `/bin/devtest`, `/bin/sighandler`, `/bin/jobtest`,
+`/etc/motd` and the `/repo` demo repository (`/repo/index.json`,
+`/repo/pool/hello/hello-1.0.0-x86_64.qpk`; 27 files). In the QimingOS shell:
 
 ```
 qiming> run /bin/ls /bin
@@ -116,6 +117,16 @@ qiming> run /bin/sh
 $ echo interactive
 $ ls -l /etc
 $ echo appended >> /note.txt; cat < /note.txt
+$ cat
+^Z
+[1] Stopped cat
+$ jobs
+[1] Stopped cat
+$ fg %1
+[1] cat
+hello
+^C
+sh: killed by signal 2
 $ exit
 qiming>
 ```
@@ -123,11 +134,16 @@ qiming>
 `sh` supports `;` command sequences, single/double quoting and backslash
 escapes, pipelines of up to four stages (`a | b | c`), input redirection `<`,
 output redirection `>` (truncate) and `>>` (append), and comments starting
-with `#`.  Builtins (`exit`, `cd`, `pwd`, `echo`, `help`) run in the shell
+with `#`.  Builtins (`exit`, `cd`, `pwd`, `echo`, `jobs`, `fg`, `bg`,
+`help`) run in the shell
 itself when the command has no pipes or redirections, so `cd` and `exit`
 affect the shell; every external program is forked and `execve`d (bare names
 are looked up in `/bin`).  The shell's exit status is the status of the last
-(pipeline) stage.
+(pipeline) stage.  Job control: a trailing `&` starts the command in the
+background (`[N] PID`), `jobs` lists jobs (`Running`/`Stopped`/`Done`),
+`bg %N` resumes a stopped job in the background and `fg %N` resumes it in
+the foreground; Ctrl-Z (`^Z`) stops the foreground command and turns it into
+a stopped job. The shell ignores `SIGINT` and `SIGTSTP` itself.
 
 `qpm` is a small package manager prototype for the format in
 [docs/package-format.md](https://github.com/917854188/qiming-os/blob/main/docs/package-format.md):
@@ -161,8 +177,13 @@ terminates the target (wait status `128 + signal`), `SIGCHLD` is ignored,
 and `qk_sigaction`/`qk_sigreturn` install and return from user handlers
 (`SIG_DFL` 0, `SIG_IGN` 1 or a `void handler(int)`); Ctrl-C on the console
 queues `SIGINT` on the reading process and interrupted reads return `-EINTR`
-("interrupted system call").  `sh` ignores `SIGINT` so only the foreground
-program is interrupted and the interactive prompt reprompts on `-EINTR`.  `ioctl` supports
+("interrupted system call").  Ctrl-Z queues `SIGTSTP` the same way (a
+process can also be stopped with `SIGSTOP` and resumed with `SIGCONT`;
+`wait4` accepts `QK_WNOHANG`/`QK_WUNTRACED`/`QK_WCONTINUED` and reports
+exit, signal, stop and continue events).  `sh` ignores `SIGINT` and
+`SIGTSTP` so only the foreground program is interrupted/stopped and the
+interactive prompt reprompts on `-EINTR`; `cat` retries reads interrupted
+with `-EINTR` after a `SIGCONT`.  `ioctl` supports
 `TIOCGWINSZ` on the console and `/dev/tty` (returns 80x25 in
 `struct qk_winsize`); other requests return `-ENOTTY`.  The userland header mirrors
 `qiming-os/include/uapi/qiming/syscall.h`; keep the two in sync when the ABI

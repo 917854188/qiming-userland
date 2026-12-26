@@ -13,6 +13,7 @@ static int signal_from_name(const char *s)
         {"BUS", QK_SIGBUS},   {"FPE", QK_SIGFPE},   {"KILL", QK_SIGKILL},
         {"USR1", QK_SIGUSR1}, {"SEGV", QK_SIGSEGV}, {"PIPE", QK_SIGPIPE},
         {"ALRM", QK_SIGALRM}, {"TERM", QK_SIGTERM}, {"CHLD", QK_SIGCHLD},
+        {"CONT", QK_SIGCONT}, {"STOP", QK_SIGSTOP}, {"TSTP", QK_SIGTSTP},
     };
 
     for (unsigned long i = 0; i < sizeof(tab) / sizeof(tab[0]); i++) {
@@ -50,12 +51,13 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--help") == 0) {
             qk_puts("usage: kill [-SIGNAL] PID...\n");
             qk_puts("  SIGNAL is a number (1..31) or a name such as TERM, KILL,\n");
-            qk_puts("  INT, HUP, USR1, SEGV, CHLD.  The default is TERM.\n");
+            qk_puts("  INT, HUP, USR1, SEGV, CHLD, CONT, STOP, TSTP.  The default\n");
+            qk_puts("  is TERM.\n");
             return 0;
         }
         if (strcmp(argv[i], "--list") == 0) {
             qk_puts("HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV\n");
-            qk_puts("PIPE ALRM TERM CHLD\n");
+            qk_puts("PIPE ALRM TERM CHLD CONT STOP TSTP\n");
             return 0;
         }
         sig = parse_signal(o);

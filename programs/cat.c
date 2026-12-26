@@ -9,6 +9,8 @@ static int cat_fd(int fd, const char *name)
     for (;;) {
         long n = qk_read(fd, buf, sizeof buf);
 
+        if (n == -QK_EINTR)
+            continue;
         if (n < 0) {
             qk_eputs("cat: ");
             qk_eputs(name);
